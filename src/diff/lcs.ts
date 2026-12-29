@@ -15,45 +15,119 @@ export type EditOp =
 /**
  * Compute the LCS-based edit script between two token arrays.
  *
- * Uses the classic DP table. O(n*m) time/space — fine for documents up to a
- * few thousand lines, which is the target. For pathological inputs callers
- * can pre-chunk, but we keep the implementation simple and obviously correct.
+ * The answer is the one the textbook table gives: walking both sides from the
+ * start, take an equal pair when there is one, else remove when that keeps the
+ * longest common subsequence, else add. Only the cost differs. The table is
+ * built for the lines that need it, and keeps one bit per cell:
+ *
+ * - the equal lines at the start and at the end are left out, so two equal
+ *   texts need no table and one edited line needs a tiny one;
+ * - so are the lines that are on one side only, so two texts with nothing in
+ *   common need none either.
+ *
+ * What is left is (changed lines that also occur on the other side) squared:
+ * 12,500 of them on each side take 20 MB.
  */
 export function diffSequences(before: string[], after: string[]): EditOp[] {
   const n = before.length;
   const m = after.length;
 
-  // dp[i][j] = LCS length of before[i..] and after[j..].
-  const dp: number[][] = Array.from({ length: n + 1 }, () =>
-    new Array<number>(m + 1).fill(0),
-  );
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      dp[i][j] =
-        before[i] === after[j]
-          ? dp[i + 1][j + 1] + 1
-          : Math.max(dp[i + 1][j], dp[i][j + 1]);
-    }
+  let start = 0;
+  while (start < n && start < m && before[start] === after[start]) start++;
+  // The changed middle is before[start..endB) and after[start..endA).
+  let endB = n;
+  let endA = m;
+  while (endB > start && endA > start && before[endB - 1] === after[endA - 1]) {
+    endB--;
+    endA--;
   }
 
   const ops: EditOp[] = [];
-  let i = 0;
-  let j = 0;
+  for (let k = 0; k < start; k++) ops.push({ op: "equal", beforeIndex: k, afterIndex: k });
+
+  const keepsLength = removalTable(before, after, start, endB, endA);
+  let i = start;
+  let j = start;
   while (i < n && j < m) {
     if (before[i] === after[j]) {
-      ops.push({ op: "equal", beforeIndex: i, afterIndex: j });
-      i++;
-      j++;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-      ops.push({ op: "remove", beforeIndex: i });
-      i++;
-    } else {
-      ops.push({ op: "add", afterIndex: j });
-      j++;
+      ops.push({ op: "equal", beforeIndex: i++, afterIndex: j++ });
+      continue;
     }
+    // Past the middle on either side, the shorter rest is the end of the
+    // longer one, so the longer one gives way.
+    const remove = i < endB && j < endA ? keepsLength(i, j) : n - i >= m - j;
+    if (remove) ops.push({ op: "remove", beforeIndex: i++ });
+    else ops.push({ op: "add", afterIndex: j++ });
   }
   while (i < n) ops.push({ op: "remove", beforeIndex: i++ });
   while (j < m) ops.push({ op: "add", afterIndex: j++ });
 
   return ops;
+}
+
+/**
+ * Whether the longest common subsequence of `before[i..]` and `after[j..]` is
+ * as long without `before[i]`, for the middle of two token arrays.
+ */
+function removalTable(
+  before: string[],
+  after: string[],
+  start: number,
+  endB: number,
+  endA: number,
+): (i: number, j: number) => boolean {
+  if (start === endB || start === endA) return () => true; // no middle: never asked
+
+  const inAfter = new Set<string>();
+  for (let j = start; j < endA; j++) inAfter.add(after[j]);
+  // A number per shared token: comparing those is cheaper than comparing text.
+  const ids = new Map<string, number>();
+  const rowOf = new Int32Array(endB - start).fill(-1);
+  const rowIds: number[] = [];
+  for (let i = start; i < endB; i++) {
+    const text = before[i];
+    if (!inAfter.has(text)) continue;
+    let id = ids.get(text);
+    if (id === undefined) ids.set(text, (id = ids.size));
+    rowOf[i - start] = rowIds.length;
+    rowIds.push(id);
+  }
+  // A token only `after` has does not change the length, so it reads the
+  // column of the next shared one.
+  const colOf = new Int32Array(endA - start);
+  const colIds: number[] = [];
+  for (let j = start; j < endA; j++) {
+    colOf[j - start] = colIds.length;
+    const id = ids.get(after[j]);
+    if (id !== undefined) colIds.push(id);
+  }
+
+  const rows = rowIds.length;
+  const cols = colIds.length;
+  const colId = Int32Array.from(colIds);
+  const stride = (cols + 7) >> 3;
+  const bits = new Uint8Array(rows * stride);
+  // Lengths for the row below and this one; the column past the end stays 0.
+  let below = new Uint32Array(cols + 1);
+  let row = new Uint32Array(cols + 1);
+  for (let r = rows - 1; r >= 0; r--) {
+    const id = rowIds[r];
+    const base = r * stride;
+    for (let c = cols - 1; c >= 0; c--) {
+      const length =
+        id === colId[c] ? below[c + 1] + 1 : below[c] >= row[c + 1] ? below[c] : row[c + 1];
+      row[c] = length;
+      if (length === below[c]) bits[base + (c >> 3)] |= 1 << (c & 7);
+    }
+    const swap = below;
+    below = row;
+    row = swap;
+  }
+
+  return (i, j) => {
+    const r = rowOf[i - start];
+    if (r < 0) return true; // only `before` has it
+    const c = colOf[j - start];
+    return c === cols || (bits[r * stride + (c >> 3)] & (1 << (c & 7))) !== 0;
+  };
 }

@@ -15,6 +15,16 @@ upgrading.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-28
+
+### Fixed
+
+- **Comparing large texts no longer runs out of memory.** `diffSequences`, and so
+  `computeDiff` and `annotateLines`, built a table of old lines x new lines even
+  for two equal texts: 12,500 lines took 1.3 GB. It now leaves out the equal
+  lines at both ends and the lines only one side has, and keeps one bit for each
+  cell of the rest. The result is the same, line for line. Nothing to do.
+
 ### Changed
 
 - **CI: the lab-certificate gate verifies against the lab's rotated key list.**
