@@ -15,6 +15,15 @@ upgrading.
 
 ## [Unreleased]
 
+### Security
+
+- Large comparisons now have a configurable alignment budget, shared across
+  every line and word region in one call (including every unified-diff file).
+  Beyond it the changed middle is shown as a coarser replacement, with
+  `coarse: true`; accepting or rejecting still reproduces either original
+  exactly. Upgrade when comparing text supplied by others. No consumer action
+  is required; set `maxLcsCells` to tune the default 256,000,000-cell budget.
+
 ## [0.5.1] - 2026-12-28
 
 ### Fixed

@@ -30,6 +30,17 @@ MCP bridge.
 
 ### `diff` — structured diffing
 
+Alignment has one `maxLcsCells` budget per public call (default **256,000,000**),
+shared across line and word regions and all files in a unified diff. When the
+remaining work exceeds it, the complete changed middle becomes a replacement
+and the affected result has `coarse: true`. Common ends stay equal; accept and
+reject still recover the exact original documents. Within the budget the
+alignment and hunk IDs are unchanged. This bounds alignment work, not the
+linear cost of reading or returning the input. Apps can lower or raise the
+non-negative safe-integer setting in the options of `computeDiff`, `buildDiff`,
+`parseUnifiedDiff`, `resolveSource` or `annotateLines`. `diffSequences` takes it
+as its third argument; `diffLineSegments` takes it fifth, after the tokenizer.
+
 - **Engine** — `computeDiff(before, after)` → a structured `Diff`: line-level
   LCS alignment, adjacent delete+insert runs collapsed into `replace` hunks,
   optional intra-line word `segments`.

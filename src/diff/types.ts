@@ -50,6 +50,8 @@ export interface DiffSegment {
 
 /** Word/char segments for one before/after line pair in a replace hunk. */
 export interface SegmentPair {
+  /** The whole line changed because the call reached its LCS work budget. */
+  coarse?: true;
   /** Index of the paired line within the replace block (0-based). */
   pairIndex: number;
   /** Segments to render on the before side (equal + remove ops). */
@@ -75,6 +77,8 @@ export interface Hunk {
 
 /** A full diff between two documents (or one file of a unified diff). */
 export interface Diff {
+  /** Correct but coarser alignment because the call reached its LCS budget. */
+  coarse?: true;
   hunks: Hunk[];
   /** Optional file metadata (set by the unified-diff parser). */
   file?: DiffFileMeta;

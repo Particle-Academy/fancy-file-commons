@@ -1,10 +1,12 @@
+import { LcsBudget, type LcsOptions } from "./budget";
+
 /**
  * Line-level diff via Longest Common Subsequence (Hunt–McIlroy style).
  *
  * Pure, zero-dependency. Produces an ordered op list over two line arrays.
- * LCS gives a minimal, deterministic alignment that is more than adequate
- * for document diffing; we collapse adjacent delete+insert runs into
- * `replace` blocks at a higher layer.
+ * LCS gives a minimal, deterministic alignment within the configured budget.
+ * Larger comparisons keep a reversible coarse alignment instead. Adjacent
+ * delete+insert runs become `replace` blocks at a higher layer.
  */
 
 export type EditOp =
@@ -28,7 +30,12 @@ export type EditOp =
  * What is left is (changed lines that also occur on the other side) squared:
  * 12,500 of them on each side take 20 MB.
  */
-export function diffSequences(before: string[], after: string[]): EditOp[] {
+export function diffSequences(before: string[], after: string[], options: LcsOptions = {}): EditOp[] & { coarse?: true } {
+  return diffSequencesWithBudget(before, after, new LcsBudget(options.maxLcsCells));
+}
+
+/** Internal entry point: callers share this budget with their word regions. */
+export function diffSequencesWithBudget(before: string[], after: string[], budget: LcsBudget, emitCoarseOps = true): EditOp[] & { coarse?: true } {
   const n = before.length;
   const m = after.length;
 
@@ -42,10 +49,19 @@ export function diffSequences(before: string[], after: string[]): EditOp[] {
     endA--;
   }
 
-  const ops: EditOp[] = [];
+  const ops: EditOp[] & { coarse?: true } = [];
   for (let k = 0; k < start; k++) ops.push({ op: "equal", beforeIndex: k, afterIndex: k });
 
-  const keepsLength = removalTable(before, after, start, endB, endA);
+  const keepsLength = removalTable(before, after, start, endB, endA, budget);
+  if (keepsLength === null) {
+    ops.coarse = true;
+    if (!emitCoarseOps) return ops;
+    // Keep the common ends; the complete changed middle remains reversible.
+    for (let i = start; i < endB; i++) ops.push({ op: "remove", beforeIndex: i });
+    for (let j = start; j < endA; j++) ops.push({ op: "add", afterIndex: j });
+    for (let i = endB, j = endA; i < n; i++, j++) ops.push({ op: "equal", beforeIndex: i, afterIndex: j });
+    return ops;
+  }
   let i = start;
   let j = start;
   while (i < n && j < m) {
@@ -75,7 +91,8 @@ function removalTable(
   start: number,
   endB: number,
   endA: number,
-): (i: number, j: number) => boolean {
+  budget: LcsBudget,
+): ((i: number, j: number) => boolean) | null {
   if (start === endB || start === endA) return () => true; // no middle: never asked
 
   const inAfter = new Set<string>();
@@ -105,7 +122,9 @@ function removalTable(
   const rows = rowIds.length;
   const cols = colIds.length;
   const colId = Int32Array.from(colIds);
-  const stride = (cols + 7) >> 3;
+  // Check before allocating directions or entering the quadratic loop.
+  if (!budget.take(rows * cols)) return null;
+  const stride = Math.ceil(cols / 8);
   const bits = new Uint8Array(rows * stride);
   // Lengths for the row below and this one; the column past the end stays 0.
   let below = new Uint32Array(cols + 1);

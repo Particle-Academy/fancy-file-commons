@@ -1,3 +1,4 @@
+import { LcsBudget, type LcsOptions } from "./budget";
 /**
  * Intra-line word/char diff — highlights exactly what changed between a
  * paired before/after line in a `replace` hunk.
@@ -7,7 +8,7 @@
  * reassembling tokens reproduces the original line exactly. Consumers can
  * pass a custom tokenizer for char-level or language-aware highlighting.
  */
-import { diffSequences } from "./lcs";
+import { diffSequencesWithBudget } from "./lcs";
 import type { DiffSegment, SegmentPair, WordTokenizer } from "./types";
 
 /**
@@ -41,10 +42,23 @@ export function diffLineSegments(
   afterLine: string,
   pairIndex: number,
   tokenizer: WordTokenizer = defaultWordTokenizer,
+  options: LcsOptions = {},
+): SegmentPair {
+  return diffLineSegmentsWithBudget(beforeLine, afterLine, pairIndex, tokenizer, new LcsBudget(options.maxLcsCells));
+}
+
+export function diffLineSegmentsWithBudget(
+  beforeLine: string, afterLine: string, pairIndex: number, tokenizer: WordTokenizer, budget: LcsBudget,
 ): SegmentPair {
   const beforeTokens = tokenizer(beforeLine);
   const afterTokens = tokenizer(afterLine);
-  const ops = diffSequences(beforeTokens, afterTokens);
+  const ops = diffSequencesWithBudget(beforeTokens, afterTokens, budget, false);
+  if (ops.coarse) return {
+    pairIndex,
+    before: [{ op: "remove", text: beforeLine }],
+    after: [{ op: "add", text: afterLine }],
+    coarse: true,
+  };
 
   const before: { op: DiffSegment["op"]; text: string }[] = [];
   const after: { op: DiffSegment["op"]; text: string }[] = [];

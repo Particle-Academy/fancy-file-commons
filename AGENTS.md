@@ -47,6 +47,16 @@ const html = tokens ? highlightCode(code, tokens, LIGHT_COLORS) : null;
 
 ## Traps
 
+- Alignment work is bounded by `maxLcsCells` (default 256,000,000), shared by
+  the whole call. `computeDiff`, `buildDiff`, `parseUnifiedDiff`, `resolveSource`
+  and `annotateLines` accept it in their options. `diffSequences` takes options
+  third; `diffLineSegments` takes them fifth, after the optional tokenizer.
+  A fallback adds `coarse: true` to the affected diff or segment pair; a sequence
+  result carries it on the returned array. It keeps common ends and marks the
+  complete middle changed. Accept/reject remains exact; hunk IDs and alignment
+  within the budget are unchanged. `0` requests coarse alignment whenever a
+  table would be needed. The setting must be a non-negative safe integer.
+
 - **`tokenize` returns `null` for an unknown language.** Render the code as
   plain text in that case.
 - **PHP without `<?php`:** pass `{ snippet: true }` (or use
