@@ -15,6 +15,8 @@ upgrading.
 
 ## [Unreleased]
 
+## [0.5.2] - 2027-01-01
+
 ### Security
 
 - Large comparisons now have a configurable alignment budget, shared across
