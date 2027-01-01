@@ -1,3 +1,4 @@
+import { LcsBudget } from "./budget";
 /**
  * Document diff engine — turns two strings (or line arrays) into the
  * structured `Diff` model: line-level LCS alignment, adjacent delete+insert
@@ -6,9 +7,9 @@
  * Pure + deterministic. Hunk ids are derived from type + ranges + a content
  * hash (see `hash32`) — never random.
  */
-import { diffSequences, type EditOp } from "./lcs";
+import { diffSequencesWithBudget, type EditOp } from "./lcs";
 import { hash32 } from "./hash";
-import { diffLineSegments, defaultWordTokenizer } from "./segments";
+import { diffLineSegmentsWithBudget, defaultWordTokenizer } from "./segments";
 import type {
   Diff,
   DiffLine,
@@ -19,6 +20,8 @@ import type {
 } from "./types";
 
 export interface ComputeDiffOptions {
+  /** Maximum LCS cells across line and word alignment in this call. */
+  maxLcsCells?: number;
   /** Custom intra-line tokenizer for replace-hunk segments. */
   tokenizer?: WordTokenizer;
   /** Compute word/char segments for replace hunks. Default true. */
@@ -99,7 +102,9 @@ export function buildDiff(
   options: ComputeDiffOptions = {},
 ): Diff {
   const { tokenizer = defaultWordTokenizer, segment = true } = options;
-  const ops = diffSequences(beforeLines, afterLines);
+  const budget = new LcsBudget(options.maxLcsCells);
+  const ops = diffSequencesWithBudget(beforeLines, afterLines, budget);
+  let coarse = !!ops.coarse;
   const blocks = groupBlocks(ops);
   const hunks: Hunk[] = [];
 
@@ -141,26 +146,28 @@ export function buildDiff(
       lines,
     };
 
-    if (block.type === "replace" && segment) {
+    if (block.type === "replace" && segment && !ops.coarse) {
       const pairs = Math.min(block.removes.length, block.adds.length);
       const segs = [];
       for (let p = 0; p < pairs; p++) {
         segs.push(
-          diffLineSegments(
+          diffLineSegmentsWithBudget(
             beforeLines[block.removes[p]],
             afterLines[block.adds[p]],
             p,
             tokenizer,
+            budget,
           ),
         );
       }
       if (segs.length) hunk.segments = segs;
+      if (segs.some(pair => pair.coarse)) coarse = true;
     }
 
     hunks.push(hunk);
   });
 
-  return { hunks };
+  return coarse ? { hunks, coarse: true } : { hunks };
 }
 
 /** Deterministic hunk id: type + position + content hash. */

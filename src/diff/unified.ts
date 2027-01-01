@@ -1,3 +1,4 @@
+import { LcsBudget, DEFAULT_MAX_LCS_CELLS } from "./budget";
 /**
  * Git unified-diff datasource.
  *
@@ -16,7 +17,7 @@
  *     full merged file must supply the full `before` document separately.
  */
 import { hunkId } from "./engine";
-import { diffLineSegments, defaultWordTokenizer } from "./segments";
+import { diffLineSegmentsWithBudget, defaultWordTokenizer } from "./segments";
 import type {
   Diff,
   DiffLine,
@@ -29,6 +30,8 @@ import type {
 const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
 export interface ParseUnifiedOptions {
+  /** Shared across every hunk and file in this call. */
+  maxLcsCells?: number;
   tokenizer?: WordTokenizer;
   segment?: boolean;
 }
@@ -58,6 +61,7 @@ function emitHunks(
   fileIndex: number,
   hunkSeq: { n: number },
   opts: Required<ParseUnifiedOptions>,
+  budget: LcsBudget,
 ): Hunk[] {
   const out: Hunk[] = [];
   let bNo = beforeStart;
@@ -128,7 +132,7 @@ function emitHunks(
         const pairs = Math.min(removes.length, adds.length);
         const segs: SegmentPair[] = [];
         for (let p = 0; p < pairs; p++) {
-          segs.push(diffLineSegments(removes[p].text, adds[p].text, p, opts.tokenizer));
+          segs.push(diffLineSegmentsWithBudget(removes[p].text, adds[p].text, p, opts.tokenizer, budget));
         }
         if (segs.length) hunk.segments = segs;
       }
@@ -167,7 +171,9 @@ export function parseUnifiedDiff(
   text: string,
   options: ParseUnifiedOptions = {},
 ): Diff[] {
+  const budget = new LcsBudget(options.maxLcsCells);
   const opts: Required<ParseUnifiedOptions> = {
+    maxLcsCells: options.maxLcsCells ?? DEFAULT_MAX_LCS_CELLS,
     tokenizer: options.tokenizer ?? defaultWordTokenizer,
     segment: options.segment ?? true,
   };
@@ -217,8 +223,10 @@ export function parseUnifiedDiff(
       fileIndex,
       hunkSeq,
       opts,
+      budget,
     );
     state.current.hunks.push(...emitted);
+    if (emitted.some(hunk => hunk.segments?.some(pair => pair.coarse))) state.current.coarse = true;
     inHunk = false;
     hunkRaw = [];
   };
