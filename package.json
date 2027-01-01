@@ -1,7 +1,7 @@
 {
   "name": "@particle-academy/fancy-file-commons",
   "version": "0.2.0",
-  "description": "Shared pure core for the Fancy file-focused packages — editors, viewers, writers, and diff surfaces. Structured diff engine + model, git unified-diff parser, merge resolution, per-line gutter annotations, path helpers, and filename→language resolution. Zero dependencies, no React.",
+  "description": "Shared pure core for the Fancy file-focused packages \u2014 editors, viewers, writers, and diff surfaces. Structured diff engine + model, git unified-diff parser, merge resolution, per-line gutter annotations, path helpers, and filename\u2192language resolution. Zero dependencies, no React.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Particle-Academy/fancy-file-commons.git"
@@ -26,7 +26,8 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "build": "tsup",
